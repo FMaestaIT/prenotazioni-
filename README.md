@@ -29,6 +29,8 @@ I messaggi di gruppo hanno inoltre un costo per messaggio. Per ridurlo potete di
 
 **Alternativa senza OBA (già supportata):** lo staff scrive le prenotazioni in chat privata al numero Business, invece che in un gruppo. Basta elencare i numeri dello staff in `WA_STAFF_NUMBERS`. Webhook, formato e dashboard restano identici, e le due modalità possono convivere.
 
+Guida completa all'integrazione: [docs/INTEGRAZIONE-WHATSAPP.md](docs/INTEGRAZIONE-WHATSAPP.md)
+
 ## Avvio in locale
 
 ```bash
