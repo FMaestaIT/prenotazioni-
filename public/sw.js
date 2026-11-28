@@ -4,8 +4,9 @@
 // con rete assente (mostra l'ultima versione dell'interfaccia).
 // I dati (/api) NON vengono mai messi in cache: le prenotazioni sono sempre lette dal server.
 
-const CACHE = 'prenotazioni-v1';
-const SHELL = ['/', '/index.html', '/app.js', '/style.css', '/manifest.webmanifest', '/icons/icon-192.png'];
+const CACHE = 'prenotazioni-v2';
+// solo file pubblici: le pagine protette entrano in cache alla prima apertura dopo il login
+const SHELL = ['/login.html', '/style.css', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -27,17 +28,19 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/webhook')) return;
+  if (url.pathname === '/login' || url.pathname === '/logout') return;
 
   // Network first: l'interfaccia è sempre aggiornata, la cache serve solo offline
   event.respondWith(
     fetch(req)
       .then((res) => {
-        if (res.ok) {
+        // non salvare i redirect (es. verso il login a sessione scaduta)
+        if (res.ok && !res.redirected) {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(req, copy));
         }
         return res;
       })
-      .catch(() => caches.match(req).then((hit) => hit || caches.match('/index.html'))),
+      .catch(async () => (await caches.match(req)) || (await caches.match('/')) || caches.match('/login.html')),
   );
 });

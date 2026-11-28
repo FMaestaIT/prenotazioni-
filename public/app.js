@@ -22,6 +22,10 @@ async function api(path, opts = {}) {
     throw new Error('connessione assente');
   }
   setOffline(false);
+  if (res.status === 401) {
+    location.href = '/login.html';
+    throw new Error('sessione scaduta');
+  }
   const data = res.status === 204 ? null : await res.json().catch(() => null);
   if (!res.ok) throw new Error(data?.error || `errore ${res.status}`);
   return data;

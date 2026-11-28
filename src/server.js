@@ -1,17 +1,18 @@
 'use strict';
 
 const path = require('path');
-const crypto = require('crypto');
 const express = require('express');
 const config = require('./config');
 const db = require('./db');
 const reservations = require('./reservations');
 const whatsapp = require('./whatsapp');
+const auth = require('./auth');
 const { todayIn } = require('./dates');
 
 const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', true);
+// un solo proxy davanti all'app (ingress di Container Apps): req.ip = IP reale del client
+app.set('trust proxy', parseInt(process.env.TRUST_PROXY_HOPS || '1', 10));
 
 // conserva il body grezzo per verificare la firma del webhook
 app.use(express.json({ limit: '1mb', verify: (req, _res, buf) => { req.rawBody = buf; } }));
@@ -27,40 +28,20 @@ app.get('/healthz', async (_req, res) => {
 
 app.use('/webhook', whatsapp.router());
 
-// File della PWA (manifest, icone, service worker): il browser li scarica senza
-// credenziali durante l'installazione, e non contengono dati.
+// File accessibili senza login: servono alla pagina di accesso e all'installazione
+// della web app (manifest, icone, service worker). Non contengono dati.
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
-const pwaStatic = express.static(PUBLIC_DIR);
+const publicStatic = express.static(PUBLIC_DIR);
+const PUBLIC_FILES = /^\/(login\.html|style\.css|manifest\.webmanifest|sw\.js|icons\/[\w.-]+\.png)$/;
 app.use((req, res, next) => {
-  if (/^\/(manifest\.webmanifest|sw\.js|icons\/[\w.-]+\.png)$/.test(req.path)) {
-    if (req.path === '/sw.js') res.set('Cache-Control', 'no-cache');
-    return pwaStatic(req, res, next);
-  }
-  next();
+  if (!PUBLIC_FILES.test(req.path)) return next();
+  if (req.path === '/sw.js' || req.path === '/login.html') res.set('Cache-Control', 'no-cache');
+  return publicStatic(req, res, next);
 });
 
-// ---- Autenticazione dashboard (Basic Auth) ---------------------------------
-
-function safeEqual(a, b) {
-  const ha = crypto.createHash('sha256').update(a).digest();
-  const hb = crypto.createHash('sha256').update(b).digest();
-  return crypto.timingSafeEqual(ha, hb);
-}
-
-app.use((req, res, next) => {
-  if (!config.adminPassword) {
-    return res.status(500).send('Imposta ADMIN_PASSWORD per usare la dashboard.');
-  }
-  const [scheme, encoded] = (req.get('authorization') || '').split(' ');
-  if (scheme === 'Basic' && encoded) {
-    const [user, ...pw] = Buffer.from(encoded, 'base64').toString().split(':');
-    if (safeEqual(user, config.adminUser) && safeEqual(pw.join(':'), config.adminPassword)) {
-      req.user = user;
-      return next();
-    }
-  }
-  res.set('WWW-Authenticate', 'Basic realm="Prenotazioni", charset="UTF-8"').sendStatus(401);
-});
+// ---- Autenticazione: pagina di login + cookie di sessione -------------------
+app.use(auth.router());
+app.use(auth.requireSession);
 
 app.use(express.static(PUBLIC_DIR));
 

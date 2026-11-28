@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Accesso · Prenotazioni</title>
+  <meta name="theme-color" content="#8a3b12">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Prenotazioni">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/png" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body class="login-page">
+  <form class="login" method="post" action="/login">
+    <img src="/icons/icon-192.png" alt="" width="64" height="64">
+    <h1>Prenotazioni</h1>
+    <p id="errore" class="error" hidden></p>
+    <label>Utente <input name="username" autocomplete="username" autocapitalize="none" required></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="primary">Accedi</button>
+  </form>
+  <script>
+    const e = new URLSearchParams(location.search).get('errore');
+    const msg = { credenziali: 'Utente o password non corretti.', bloccato: 'Troppi tentativi: riprova tra 15 minuti.' }[e];
+    if (msg) { const p = document.getElementById('errore'); p.textContent = msg; p.hidden = false; }
+  </script>
+</body>
+</html>

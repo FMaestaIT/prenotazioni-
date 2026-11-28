@@ -197,7 +197,7 @@ curl -i -H 'Content-Type: application/json' -H "X-Hub-Signature-256: sha256=$SIG
 - Comandi accettati solo dai gruppi in `WA_GROUP_IDS` e dai numeri in `WA_STAFF_NUMBERS`.
 - Vengono salvati solo i messaggi che iniziano con una parola chiave: le conversazioni normali del gruppo non lasciano traccia nel database.
 - Le prenotazioni contengono nome e telefono dei clienti: sono dati personali soggetti al GDPR. Vanno previsti un periodo di conservazione e l'informativa.
-- La dashboard è protetta da Basic Auth. In produzione conviene metterla dietro Entra ID con Easy Auth di Container Apps, lasciando `/webhook` e `/healthz` pubblici.
+- La dashboard è protetta da una pagina di login con sessione firmata; `/webhook` e `/healthz` restano pubblici, come richiesto da Meta e dalle sonde di Container Apps.
 - `--min-replicas 1` sulla Container App evita che i webhook arrivino durante un cold start.
 
 ## Risoluzione dei problemi

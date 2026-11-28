@@ -2,18 +2,24 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Prenotazioni</title>
   <meta name="theme-color" content="#8a3b12">
   <meta name="mobile-web-app-capable" content="yes">
-  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Prenotazioni">
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" href="/icons/icon-192.png">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
-    <h1>Prenotazioni</h1>
+    <div class="title-row">
+      <h1>Prenotazioni</h1>
+      <form method="post" action="/logout"><button class="link">Esci</button></form>
+    </div>
     <nav>
       <button data-tab="day" class="active">Giorno</button>
       <button data-tab="tables">Tavoli</button>

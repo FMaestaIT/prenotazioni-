@@ -16,9 +16,12 @@ const config = {
   // Durata standard di un tavolo occupato, usata per i conflitti
   slotMinutes: parseInt(process.env.SLOT_MINUTES || '120', 10),
 
-  // Accesso alla dashboard (Basic Auth)
+  // Accesso alla dashboard
   adminUser: process.env.ADMIN_USER || 'admin',
   adminPassword: process.env.ADMIN_PASSWORD || '',
+  // Chiave di firma dei cookie di sessione (consigliata in produzione) e durata in giorni
+  sessionSecret: process.env.SESSION_SECRET || '',
+  sessionDays: parseInt(process.env.SESSION_DAYS || '30', 10),
 
   wa: {
     graphVersion: process.env.WA_GRAPH_VERSION || 'v24.0',
