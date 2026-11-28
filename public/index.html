@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Prenotazioni</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Prenotazioni</h1>
+    <nav>
+      <button data-tab="day" class="active">Giorno</button>
+      <button data-tab="tables">Tavoli</button>
+      <button data-tab="inbox">Da verificare <span id="inbox-count" class="badge" hidden></span></button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="tab-day">
+      <div class="toolbar">
+        <button id="prev-day" aria-label="Giorno precedente">‹</button>
+        <input type="date" id="day">
+        <button id="next-day" aria-label="Giorno successivo">›</button>
+        <button id="today">Oggi</button>
+        <span class="spacer"></span>
+        <button id="new-res" class="primary">+ Nuova</button>
+      </div>
+      <div id="day-stats" class="stats"></div>
+      <div id="res-list"></div>
+    </section>
+
+    <section id="tab-tables" hidden>
+      <form id="table-form" class="toolbar">
+        <input name="name" placeholder="Nome (es. T1)" required>
+        <input name="seats" type="number" min="1" placeholder="Posti" required>
+        <input name="area" placeholder="Sala (facoltativo)">
+        <button class="primary">Aggiungi tavolo</button>
+      </form>
+      <table class="grid">
+        <thead><tr><th>Tavolo</th><th>Posti</th><th>Sala</th><th>Attivo</th></tr></thead>
+        <tbody id="tables-body"></tbody>
+      </table>
+    </section>
+
+    <section id="tab-inbox" hidden>
+      <p class="hint">Messaggi del gruppo WhatsApp che iniziavano con una parola chiave ma non sono stati registrati.</p>
+      <div id="inbox-list"></div>
+    </section>
+  </main>
+
+  <dialog id="res-dialog">
+    <form id="res-form" method="dialog">
+      <h2 id="res-title">Nuova prenotazione</h2>
+      <input type="hidden" name="id">
+      <input type="hidden" name="inboxId">
+      <label>Nome <input name="name" required></label>
+      <div class="row">
+        <label>Data <input name="date" type="date" required></label>
+        <label>Ora <input name="time" type="time" required step="300"></label>
+        <label>Persone <input name="partySize" type="number" min="1" required></label>
+      </div>
+      <div class="row">
+        <label>Telefono <input name="phone" type="tel"></label>
+        <label>Tavolo <select name="table"></select></label>
+      </div>
+      <label>Note <textarea name="notes" rows="2"></textarea></label>
+      <label id="status-field">Stato
+        <select name="status">
+          <option value="confermata">Confermata</option>
+          <option value="arrivata">Arrivata</option>
+          <option value="no_show">Non presentata</option>
+          <option value="annullata">Annullata</option>
+        </select>
+      </label>
+      <pre id="res-source" class="source" hidden></pre>
+      <p id="res-error" class="error"></p>
+      <div class="actions">
+        <button type="button" id="res-cancel">Chiudi</button>
+        <button type="submit" class="primary">Salva</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,66 @@
+'use strict';
+
+const { Pool, types } = require('pg');
+const config = require('./config');
+
+// Restituisce DATE come stringa 'YYYY-MM-DD' (niente conversioni di fuso)
+types.setTypeParser(1082, (v) => v);
+
+const pool = new Pool({
+  connectionString: config.databaseUrl,
+  ssl: config.databaseSsl ? { rejectUnauthorized: false } : undefined,
+  max: 10,
+});
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS tables (
+  id          SERIAL PRIMARY KEY,
+  name        TEXT NOT NULL UNIQUE,
+  seats       INTEGER NOT NULL CHECK (seats > 0),
+  area        TEXT,
+  active      BOOLEAN NOT NULL DEFAULT TRUE,
+  sort_order  INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS reservations (
+  id             SERIAL PRIMARY KEY,
+  name           TEXT NOT NULL,
+  phone          TEXT,
+  date           DATE NOT NULL,
+  time           CHAR(5) NOT NULL,          -- HH:MM
+  party_size     INTEGER NOT NULL CHECK (party_size > 0),
+  notes          TEXT,
+  table_id       INTEGER REFERENCES tables(id) ON DELETE SET NULL,
+  status         TEXT NOT NULL DEFAULT 'confermata'
+                 CHECK (status IN ('confermata', 'annullata', 'arrivata', 'no_show')),
+  source         TEXT NOT NULL DEFAULT 'manuale' CHECK (source IN ('whatsapp', 'manuale')),
+  created_by     TEXT,                      -- nome/numero dello staff
+  wa_message_id  TEXT UNIQUE,
+  cancel_reason  TEXT,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS reservations_date_idx ON reservations(date);
+
+-- Registro dei messaggi WhatsApp che contengono un comando (gli altri non vengono salvati)
+CREATE TABLE IF NOT EXISTS inbox (
+  id              SERIAL PRIMARY KEY,
+  wa_message_id   TEXT NOT NULL UNIQUE,
+  group_id        TEXT,
+  sender          TEXT NOT NULL,
+  sender_name     TEXT,
+  body            TEXT NOT NULL,
+  received_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  status          TEXT NOT NULL DEFAULT 'nuovo'
+                  CHECK (status IN ('nuovo', 'elaborato', 'errore', 'risolto')),
+  error           TEXT,
+  reservation_id  INTEGER REFERENCES reservations(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS inbox_status_idx ON inbox(status);
+`;
+
+async function migrate() {
+  await pool.query(SCHEMA);
+}
+
+module.exports = { pool, migrate, query: (text, params) => pool.query(text, params) };

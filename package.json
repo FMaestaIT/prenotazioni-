@@ -1,0 +1,18 @@
+{
+  "name": "prenotazioni-ristorante",
+  "version": "1.0.0",
+  "description": "Gestione prenotazioni tavoli alimentata da un gruppo WhatsApp (Cloud API)",
+  "main": "src/server.js",
+  "type": "commonjs",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "dependencies": {
+    "express": "^4.22.3",
+    "pg": "^8.23.1"
+  }
+}
