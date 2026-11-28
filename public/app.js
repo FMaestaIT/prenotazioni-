@@ -5,12 +5,23 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 const state = { day: null, today: null, tables: [] };
 
+function setOffline(off) {
+  $('#net-error').hidden = !off;
+}
+
 async function api(path, opts = {}) {
-  const res = await fetch(`/api${path}`, {
-    ...opts,
-    headers: { 'Content-Type': 'application/json' },
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(`/api${path}`, {
+      ...opts,
+      headers: { 'Content-Type': 'application/json' },
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    });
+  } catch (e) {
+    setOffline(true);
+    throw new Error('connessione assente');
+  }
+  setOffline(false);
   const data = res.status === 204 ? null : await res.json().catch(() => null);
   if (!res.ok) throw new Error(data?.error || `errore ${res.status}`);
   return data;
@@ -96,6 +107,7 @@ async function openReservation(r, prefill = {}) {
 
   $('#res-title').textContent = r ? `Prenotazione #${r.id}` : 'Nuova prenotazione';
   $('#status-field').hidden = !r;
+  $('#res-delete').hidden = !r;
   f.id.value = r?.id || '';
   f.inboxId.value = prefill.inboxId || '';
   f.name.value = r?.name || '';
@@ -112,6 +124,20 @@ async function openReservation(r, prefill = {}) {
 }
 
 $('#res-cancel').onclick = () => $('#res-dialog').close();
+
+$('#res-delete').onclick = async () => {
+  const f = $('#res-form');
+  const id = f.id.value;
+  if (!id) return;
+  if (!confirm(`Eliminare definitivamente la prenotazione #${id} di ${f.name.value}?\n\nPer una disdetta del cliente usa invece lo stato "Annullata".`)) return;
+  try {
+    await api(`/reservations/${id}`, { method: 'DELETE' });
+    $('#res-dialog').close();
+    await loadDay();
+  } catch (err) {
+    $('#res-error').textContent = err.message;
+  }
+};
 
 $('#res-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -231,6 +257,15 @@ async function refreshInboxCount() {
 
 // ---- Avvio -----------------------------------------------------------------
 
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
+
+// aggiorna subito quando l'app torna in primo piano (es. riaperta dal telefono)
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.day && !$('#res-dialog').open) loadDay().catch(() => {});
+});
+
 (async () => {
   const cfg = await api('/config');
   state.today = cfg.today;
@@ -239,7 +274,7 @@ async function refreshInboxCount() {
   refreshInboxCount();
   // aggiorna ogni 30 secondi per vedere le prenotazioni arrivate dal gruppo
   setInterval(() => {
-    if (!$('#res-dialog').open && !$('#tab-day').hidden) loadDay();
-    refreshInboxCount();
+    if (!$('#res-dialog').open && !$('#tab-day').hidden) loadDay().catch(() => {});
+    refreshInboxCount().catch(() => {});
   }, 30000);
 })();

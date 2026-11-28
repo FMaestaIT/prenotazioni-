@@ -27,6 +27,18 @@ app.get('/healthz', async (_req, res) => {
 
 app.use('/webhook', whatsapp.router());
 
+// File della PWA (manifest, icone, service worker): il browser li scarica senza
+// credenziali durante l'installazione, e non contengono dati.
+const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+const pwaStatic = express.static(PUBLIC_DIR);
+app.use((req, res, next) => {
+  if (/^\/(manifest\.webmanifest|sw\.js|icons\/[\w.-]+\.png)$/.test(req.path)) {
+    if (req.path === '/sw.js') res.set('Cache-Control', 'no-cache');
+    return pwaStatic(req, res, next);
+  }
+  next();
+});
+
 // ---- Autenticazione dashboard (Basic Auth) ---------------------------------
 
 function safeEqual(a, b) {
@@ -50,7 +62,7 @@ app.use((req, res, next) => {
   res.set('WWW-Authenticate', 'Basic realm="Prenotazioni", charset="UTF-8"').sendStatus(401);
 });
 
-app.use(express.static(path.join(__dirname, '..', 'public')));
+app.use(express.static(PUBLIC_DIR));
 
 // ---- API -------------------------------------------------------------------
 
@@ -119,6 +131,11 @@ api.post('/reservations', wrap(async (req, res) => {
 api.patch('/reservations/:id', wrap(async (req, res) => {
   const input = reservationInput(req.body, true);
   res.json(await reservations.update(Number(req.params.id), input));
+}));
+
+api.delete('/reservations/:id', wrap(async (req, res) => {
+  await reservations.remove(Number(req.params.id));
+  res.status(204).end();
 }));
 
 api.post('/reservations/:id/cancel', wrap(async (req, res) => {

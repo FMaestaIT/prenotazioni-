@@ -55,3 +55,12 @@ label { display: grid; gap: 4px; font-size: .85rem; color: var(--muted); }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }
 .error { color: var(--bad); margin: 0; min-height: 1em; }
 .empty { color: var(--muted); text-align: center; padding: 32px 0; }
+button.danger { color: var(--bad); border-color: var(--bad); background: none; }
+.net-error { background: var(--warn); color: #fff; margin: 0; padding: 8px 16px; text-align: center; font-size: .9rem; }
+/* tocchi più comodi su telefono */
+@media (max-width: 600px) {
+  button, input, select, textarea { min-height: 40px; }
+  main { padding: 12px; }
+  .card { grid-template-columns: 52px 1fr; }
+  .card > div:last-child { grid-column: 2; }
+}

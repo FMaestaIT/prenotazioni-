@@ -4,6 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Prenotazioni</title>
+  <meta name="theme-color" content="#8a3b12">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+  <link rel="icon" type="image/png" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -15,6 +20,8 @@
       <button data-tab="inbox">Da verificare <span id="inbox-count" class="badge" hidden></span></button>
     </nav>
   </header>
+
+  <p id="net-error" class="net-error" hidden>Connessione assente: i dati potrebbero non essere aggiornati.</p>
 
   <main>
     <section id="tab-day">
@@ -76,6 +83,8 @@
       <pre id="res-source" class="source" hidden></pre>
       <p id="res-error" class="error"></p>
       <div class="actions">
+        <button type="button" id="res-delete" class="danger" hidden>Elimina</button>
+        <span class="spacer"></span>
         <button type="button" id="res-cancel">Chiudi</button>
         <button type="submit" class="primary">Salva</button>
       </div>

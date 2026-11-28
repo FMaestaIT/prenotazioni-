@@ -14,7 +14,7 @@ Staff ──► Gruppo WhatsApp ──► Meta Cloud API ──webhook──► 
 - Comandi `PRENOTAZIONE`, `MODIFICA n`, `ANNULLA n`. Gli altri messaggi del gruppo vengono ignorati e non vengono salvati.
 - Assegnazione automatica del tavolo libero più piccolo adatto al gruppo, con controllo delle sovrapposizioni (`SLOT_MINUTES`, default 120)
 - Risposta nel gruppo con numero della prenotazione e tavolo, oppure con l'errore da correggere
-- Dashboard per smartphone: vista giorno, coperti, prenotazioni senza tavolo, modifica e annullamento, stato arrivata/non presentata, gestione tavoli
+- Dashboard installabile su Android come app (PWA): vista giorno, coperti, prenotazioni senza tavolo, modifica, annullamento ed eliminazione, stato arrivata/non presentata, gestione tavoli
 - Coda **Da verificare** per i messaggi non interpretati, da cui creare la prenotazione a mano
 - Webhook con verifica della firma `X-Hub-Signature-256` e deduplica dei messaggi reinviati da Meta
 
@@ -41,6 +41,22 @@ docker compose up --build
 Apri http://localhost:8080, accedi con `ADMIN_USER` e `ADMIN_PASSWORD`, poi aggiungi i tavoli nella scheda **Tavoli**.
 
 Test del parser: `npm install && npm test`
+
+## App Android per il personale
+
+La dashboard è una **PWA** (Progressive Web App): si installa su Android come un'app, con icona e schermo intero, senza passare dal Play Store.
+
+1. Sul telefono apri l'indirizzo della dashboard con **Chrome** e accedi.
+2. Menu ⋮ → **Installa app** (o **Aggiungi a schermata Home**).
+3. L'app compare tra le altre app con il nome *Prenotazioni*.
+
+Dall'app il personale vede le prenotazioni per giorno, le modifica (dati, tavolo, stato) e le elimina. **Annullata** serve per le disdette e resta visibile nello storico; **Elimina** cancella definitivamente, per errori di inserimento o doppioni.
+
+Note:
+- Serve HTTPS (su Azure Container Apps è già attivo); in locale funziona solo su `localhost`.
+- Manifest, icone e service worker sono serviti senza password perché il browser li scarica durante l'installazione; non contengono dati. Interfaccia e API restano protette.
+- Il service worker non salva mai i dati delle prenotazioni: senza rete l'app si apre ma mostra un avviso.
+- Se in futuro servisse la pubblicazione sul Play Store, la stessa PWA si può impacchettare come Trusted Web Activity (es. con Bubblewrap), senza riscrivere l'interfaccia.
 
 ## Configurazione Meta (WhatsApp Cloud API)
 

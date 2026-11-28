@@ -191,4 +191,10 @@ async function cancel(id, reason) {
   return { reservation: await getById(id) };
 }
 
-module.exports = { create, update, cancel, getById, listByDate, NotFoundError, ValidationError };
+/** Elimina definitivamente una prenotazione (per errori di inserimento, doppioni, test). */
+async function remove(id) {
+  const { rowCount } = await db.query('DELETE FROM reservations WHERE id = $1', [id]);
+  if (rowCount === 0) throw new NotFoundError(`prenotazione #${id} inesistente`);
+}
+
+module.exports = { create, update, cancel, remove, getById, listByDate, NotFoundError, ValidationError };
