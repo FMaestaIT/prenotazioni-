@@ -6,6 +6,7 @@ const config = require('./config');
 const db = require('./db');
 const reservations = require('./reservations');
 const reminders = require('./reminders');
+const push = require('./push');
 const wa = require('./wa-client');
 const { parseMessage } = require('./parser');
 const { formatIt } = require('./dates');
@@ -74,6 +75,7 @@ async function handleMessage(msg, contactName) {
   const reply = (text) => sendText({ groupId: msg.group_id, to: msg.from, body: text });
   const fail = async (error) => {
     await db.query(`UPDATE inbox SET status='errore', error=$2 WHERE id=$1`, [inboxId, error]);
+    push.notify('verifica', { note: `Da ${contactName || msg.from}: messaggio non registrato` });
     await reply(`⚠️ Non ho registrato il messaggio di ${contactName || msg.from}:\n- ${error.split('\n').join('\n- ')}\n\nCorreggi e rimanda, oppure verrà gestito dalla dashboard.`);
   };
 
@@ -82,22 +84,28 @@ async function handleMessage(msg, contactName) {
   try {
     let out;
     let title;
+    let event;
+    const who = contactName || msg.from;
     if (parsed.command === 'create') {
       out = await reservations.create({
         ...parsed.fields,
         source: 'whatsapp',
-        createdBy: contactName || msg.from,
+        createdBy: who,
         waMessageId: msg.id,
       });
       title = '✅ Prenotazione registrata';
+      event = 'nuova';
     } else if (parsed.command === 'update') {
-      out = await reservations.update(parsed.id, parsed.fields);
+      out = await reservations.update(parsed.id, { ...parsed.fields, updatedBy: who });
+      event = reservations.changeEvent(out.previous, out.reservation);
       title = '✏️ Prenotazione modificata';
     } else {
-      out = await reservations.cancel(parsed.id, parsed.fields.reason);
+      out = await reservations.cancel(parsed.id, parsed.fields.reason, who);
+      event = 'disdetta';
       title = '❌ Prenotazione annullata';
     }
     await db.query(`UPDATE inbox SET status='elaborato', reservation_id=$2 WHERE id=$1`, [inboxId, out.reservation.id]);
+    if (event) push.notify(event, { reservation: out.reservation, note: out.warning ? 'tavolo da assegnare' : '' });
     await reply(`${title}\n${summary(out.reservation)}${out.warning ? `\n\n⚠️ ${out.warning}` : ''}`);
   } catch (e) {
     if (e instanceof reservations.ValidationError || e instanceof reservations.NotFoundError) return fail(e.message);

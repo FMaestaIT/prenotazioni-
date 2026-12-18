@@ -96,3 +96,11 @@ fieldset .toolbar { margin: 0; }
 .pill.rem-confermato { color: var(--ok); border-color: var(--ok); }
 .pill.rem-disdetto, .pill.rem-errore { color: var(--bad); border-color: var(--bad); }
 @media (max-width: 600px) { .pills { justify-content: flex-start; } }
+/* utenti e profilo */
+nav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+nav button { flex: none; white-space: nowrap; }
+.grow { flex: 1 1 240px; }
+.card.user { width: 100%; grid-template-columns: 1fr auto; text-align: left; }
+.card.user > span:last-child { grid-column: auto; }
+.card.user.off { opacity: .55; }
+#push-result:empty, #password-result:empty { display: none; }

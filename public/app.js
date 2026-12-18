@@ -3,7 +3,7 @@
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-const state = { day: null, today: null, tables: [] };
+const state = { day: null, today: null, tables: [], me: null };
 
 function setOffline(off) {
   $('#net-error').hidden = !off;
@@ -49,15 +49,22 @@ const REMINDER = {
 
 // ---- Tab -------------------------------------------------------------------
 
-document.querySelectorAll('nav button').forEach((b) =>
-  b.addEventListener('click', () => {
-    document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('active', x === b));
-    for (const t of ['day', 'tables', 'inbox', 'settings']) $(`#tab-${t}`).hidden = t !== b.dataset.tab;
-    if (b.dataset.tab === 'tables') loadTables();
-    if (b.dataset.tab === 'inbox') loadInbox();
-    if (b.dataset.tab === 'settings') loadSettings().catch((e) => showResult('#settings-result', e.message, false));
-  }),
-);
+const TABS = {
+  day: () => loadDay(),
+  inbox: () => loadInbox(),
+  tables: () => loadTables(),
+  users: () => loadUsers(),
+  settings: () => loadSettings(),
+  profile: () => loadProfile(),
+};
+
+function showTab(name) {
+  document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('active', x.dataset.tab === name));
+  for (const t of Object.keys(TABS)) $(`#tab-${t}`).hidden = t !== name;
+  TABS[name]().catch((e) => console.error(e));
+}
+
+document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
 
 // ---- Giorno ----------------------------------------------------------------
 
@@ -135,6 +142,8 @@ async function openReservation(r, prefill = {}) {
   f.status.value = r?.status || 'confermata';
   f.reminder.checked = !r?.reminder_optout;
   showReminder(r);
+  $('#res-history').hidden = !r?.created_by && !r?.updated_by;
+  $('#res-history').textContent = [r?.created_by && `Inserita da ${r.created_by}`, r?.updated_by && `ultima modifica: ${r.updated_by}`].filter(Boolean).join(' · ');
   $('#res-source').hidden = !prefill.source;
   $('#res-source').textContent = prefill.source || '';
   $('#res-dialog').showModal();
@@ -362,6 +371,195 @@ $('#test-send').onclick = async (e) => {
   }
 };
 
+// ---- Utenti ----------------------------------------------------------------
+
+const ROLE_LABEL = { admin: 'Amministratore', operatore: 'Operatore' };
+let userList = [];
+
+async function loadUsers() {
+  userList = await api('/users');
+  $('#user-list').innerHTML = userList
+    .map(
+      (u) => `<button class="card user ${u.active ? '' : 'off'}" data-id="${u.id}">
+      <span><span class="name">${esc(u.name)}</span><br><span class="meta">${esc(u.username)} · ${
+        u.last_login_at ? `ultimo accesso ${new Date(u.last_login_at).toLocaleDateString('it-IT')}` : 'mai entrato'
+      }</span></span>
+      <span class="pill">${u.active ? ROLE_LABEL[u.role] : 'Disattivato'}</span>
+    </button>`,
+    )
+    .join('');
+}
+
+// password leggibile da dettare, senza caratteri ambigui
+function randomPassword() {
+  const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const out = [];
+  while (out.length < 12) {
+    const [n] = crypto.getRandomValues(new Uint8Array(1));
+    if (n < 248) out.push(chars[n % 31]); // scarta i valori che favorirebbero alcune lettere
+  }
+  return out.join('').replace(/(.{4})(?=.)/g, '$1-');
+}
+
+function openUser(u) {
+  const f = $('#user-form');
+  f.reset();
+  $('#user-error').textContent = '';
+  $('#user-title').textContent = u ? u.name : 'Nuovo utente';
+  f.id.value = u?.id || '';
+  f.name.value = u?.name || '';
+  f.username.value = u?.username || '';
+  f.username.disabled = Boolean(u);
+  f.role.value = u?.role || 'operatore';
+  f.active.checked = u ? u.active : true;
+  f.password.value = u ? '' : randomPassword();
+  f.password.required = !u;
+  $('#user-pw').hidden = u?.id === state.me.id;
+  $('#user-pw-label').textContent = u ? 'Nuova password provvisoria (vuoto per non cambiarla)' : 'Password provvisoria da comunicare';
+  $('#user-active').hidden = !u;
+  $('#user-dialog').showModal();
+}
+
+$('#new-user').onclick = () => openUser(null);
+$('#user-cancel').onclick = () => $('#user-dialog').close();
+$('#user-list').addEventListener('click', (e) => {
+  const card = e.target.closest('.card');
+  if (card) openUser(userList.find((u) => u.id === Number(card.dataset.id)));
+});
+
+$('#user-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const body = { name: f.name.value, role: f.role.value };
+  if (f.password.value) body.password = f.password.value;
+  try {
+    if (f.id.value) await api(`/users/${f.id.value}`, { method: 'PATCH', body: { ...body, active: f.active.checked } });
+    else await api('/users', { method: 'POST', body: { ...body, username: f.username.value } });
+    $('#user-dialog').close();
+    if (Number(f.id.value) === state.me.id) location.reload();
+    else await loadUsers();
+  } catch (err) {
+    $('#user-error').textContent = err.message;
+  }
+});
+
+// ---- Profilo e notifiche ---------------------------------------------------
+
+const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+async function currentSubscription() {
+  if (!pushSupported) return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+
+const saveSubscription = (sub) => api('/me/push', { method: 'POST', body: { subscription: sub.toJSON() } });
+
+/** All'avvio riallinea il server: il dispositivo può aver cambiato utente o indirizzo. */
+async function syncPush() {
+  const sub = await currentSubscription();
+  if (sub) await saveSubscription(sub);
+}
+
+async function loadProfile() {
+  $('#password-form').username.value = state.me.username;
+  document.querySelectorAll('#notify-box input').forEach((x) => { x.checked = state.me.notify.includes(x.value); });
+  const sub = await currentSubscription().catch(() => null);
+  const blocked = pushSupported && Notification.permission === 'denied';
+  $('#push-toggle').hidden = !pushSupported || (blocked && !sub);
+  $('#push-toggle').textContent = sub ? 'Disattiva notifiche' : 'Attiva notifiche';
+  $('#push-toggle').classList.toggle('primary', !sub);
+  $('#push-test').hidden = !sub;
+  $('#push-state').textContent = !pushSupported
+    ? isIos
+      ? 'Su iPhone e iPad servono iOS 16.4 o successivo e l\'app installata: Condividi → Aggiungi alla schermata Home, poi aprila dall\'icona.'
+      : 'Questo browser non supporta le notifiche, oppure la pagina non è in HTTPS.'
+    : blocked
+      ? 'Le notifiche sono bloccate: consentile nelle impostazioni del telefono o del browser per questa app.'
+      : sub
+        ? 'Le notifiche sono attive.'
+        : 'Ricevi un avviso anche con l\'app chiusa.';
+}
+
+$('#push-toggle').onclick = async (e) => {
+  const btn = e.target;
+  btn.disabled = true;
+  showResult('#push-result', '', false);
+  try {
+    const sub = await currentSubscription();
+    if (sub) {
+      await api('/me/push', { method: 'DELETE', body: { endpoint: sub.endpoint } });
+      await sub.unsubscribe();
+    } else if ((await Notification.requestPermission()) === 'granted') {
+      const { key } = await api('/me/push-key');
+      const raw = atob(key.replace(/-/g, '+').replace(/_/g, '/'));
+      const reg = await navigator.serviceWorker.ready;
+      const created = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)),
+      });
+      try {
+        await saveSubscription(created);
+      } catch (err) {
+        await created.unsubscribe();
+        throw err;
+      }
+    }
+  } catch (err) {
+    showResult('#push-result', `Operazione non riuscita: ${err.message}`, false);
+  }
+  btn.disabled = false;
+  loadProfile();
+};
+
+$('#push-test').onclick = async () => {
+  try {
+    await api('/me/push/test', { method: 'POST', body: {} });
+    showResult('#push-result', 'Notifica inviata', true);
+  } catch (err) {
+    showResult('#push-result', err.message, false);
+  }
+};
+
+$('#notify-box').addEventListener('change', async () => {
+  const notify = [...document.querySelectorAll('#notify-box input:checked')].map((x) => x.value);
+  try {
+    await api('/me/notify', { method: 'PUT', body: { notify } });
+    state.me.notify = notify;
+  } catch (err) {
+    showResult('#push-result', err.message, false);
+    loadProfile();
+  }
+});
+
+$('#password-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  try {
+    await api('/me/password', { method: 'POST', body: { current: f.current.value, password: f.password.value } });
+    if (state.me.mustChange) return location.reload();
+    syncPush().catch(() => {});
+    f.reset();
+    showResult('#password-result', 'Password cambiata. Gli altri dispositivi sono stati scollegati.', true);
+  } catch (err) {
+    showResult('#password-result', err.message, false);
+  }
+});
+
+// uscendo, questo dispositivo smette di ricevere le notifiche dell'utente
+$('#logout-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const sub = await currentSubscription();
+    if (sub) {
+      await api('/me/push', { method: 'DELETE', body: { endpoint: sub.endpoint } }).catch(() => {});
+      await sub.unsubscribe();
+    }
+  } catch { /* si esce comunque */ }
+  e.target.submit();
+});
+
 // ---- Avvio -----------------------------------------------------------------
 
 if ('serviceWorker' in navigator) {
@@ -373,15 +571,56 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && state.day && !$('#res-dialog').open) loadDay().catch(() => {});
 });
 
+// apertura da una notifica: ?giorno=AAAA-MM-GG&id=n oppure ?scheda=inbox
+async function openFromUrl(search) {
+  const q = new URLSearchParams(search);
+  if (q.get('scheda') === 'inbox') return showTab('inbox');
+  const day = q.get('giorno');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '')) return;
+  if ($('#res-dialog').open) return; // non perdere una modifica in corso
+  state.day = day;
+  showTab('day');
+  await loadDay();
+  const r = lastList.find((x) => x.id === Number(q.get('id')));
+  if (r) openReservation(r);
+}
+
+navigator.serviceWorker?.addEventListener('message', (e) => {
+  if (state.me?.mustChange || !state.day) return;
+  if (e.data?.type === 'apri') openFromUrl(new URL(e.data.url, location.origin).search).catch(() => {});
+  if (e.data?.type === 'aggiorna') {
+    if (!$('#res-dialog').open && !$('#tab-day').hidden) loadDay().catch(() => {});
+    refreshInboxCount().catch(() => {});
+  }
+});
+
 (async () => {
+  state.me = await api('/me');
+  $('#me-name').textContent = state.me.name;
+  if (state.me.mustChange) {
+    $('nav').hidden = true;
+    for (const s of ['#push-box', '#notify-box']) $(s).hidden = true;
+    $('#must-change').hidden = false;
+    $('#tab-day').hidden = true;
+    $('#tab-profile').hidden = false;
+    return;
+  }
+  document.querySelectorAll('[data-admin]').forEach((x) => { x.hidden = state.me.role !== 'admin'; });
+
   const cfg = await api('/config');
   state.today = cfg.today;
   state.day = cfg.today;
   await loadDay();
   refreshInboxCount();
+  if (location.search) {
+    const search = location.search;
+    history.replaceState(null, '', '/');
+    openFromUrl(search).catch(() => {});
+  }
+  syncPush().catch(() => {});
   // aggiorna ogni 30 secondi per vedere le prenotazioni arrivate dal gruppo
   setInterval(() => {
     if (!$('#res-dialog').open && !$('#tab-day').hidden) loadDay().catch(() => {});
     refreshInboxCount().catch(() => {});
   }, 30000);
-})();
+})().catch((e) => console.error(e));

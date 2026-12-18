@@ -4,15 +4,18 @@
   "description": "Gestione prenotazioni tavoli alimentata da un gruppo WhatsApp (Cloud API)",
   "main": "src/server.js",
   "type": "commonjs",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
     "start": "node src/server.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test --test-concurrency=1 test/*.test.js"
   },
   "license": "UNLICENSED",
   "private": true,
   "dependencies": {
     "express": "^4.22.3",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "web-push": "^4.0.0"
   }
 }

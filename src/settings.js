@@ -49,6 +49,7 @@ const FIELDS = {
     label: 'Risposta alla disdetta',
     ...text('Grazie per averci avvisato, {nome}. Abbiamo registrato la disdetta per {data} alle {ora}.', 1000, { required: false }),
   },
+  pushShowNames: { label: 'Nome del cliente nelle notifiche', ...bool(true) },
   notifyStaff: { label: 'Avviso allo staff', ...oneOf('disdette', ['nessuno', 'disdette', 'tutte']) },
 };
 

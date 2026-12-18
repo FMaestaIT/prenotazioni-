@@ -13,6 +13,7 @@ const config = require('./config');
 const db = require('./db');
 const settings = require('./settings');
 const reservations = require('./reservations');
+const push = require('./push');
 const wa = require('./wa-client');
 const { ValidationError, NotFoundError } = require('./errors');
 const { formatIt, timeIn, todayIn, addDays } = require('./dates');
@@ -215,18 +216,20 @@ async function applyAnswer(r, answer, from) {
       [r.id, r.reminder_message_id],
     );
     if (!rowCount) return; // webhook ripetuto
+    push.notify('conferma', { reservation: r });
     await safeText(from, fill(s.confirmReply, r, s));
     return notifyStaff(r, s, false);
   }
   const cancel = s.onDecline === 'annulla';
   const { rowCount } = await db.query(
-    `UPDATE reservations SET reminder_status = 'disdetto', reminder_answered_at = now(), updated_at = now(),
+    `UPDATE reservations SET reminder_status = 'disdetto', reminder_answered_at = now(), updated_at = now(), updated_by = 'cliente',
        status = CASE WHEN $3 THEN 'annullata' ELSE status END,
        cancel_reason = CASE WHEN $3 THEN 'disdetta dal cliente via WhatsApp' ELSE cancel_reason END
      WHERE id = $1 AND reminder_message_id = $2 AND status = 'confermata' AND reminder_status <> 'disdetto'`,
     [r.id, r.reminder_message_id, cancel],
   );
   if (!rowCount) return;
+  push.notify('disdetta', { reservation: r, title: cancel ? 'Il cliente ha disdetto' : 'Il cliente vuole disdire' });
   await safeText(from, fill(s.declineReply, r, s));
   return notifyStaff(r, s, true);
 }
@@ -273,7 +276,7 @@ async function handleCustomerMessage(msg, contactName) {
     return true;
   }
   // testo libero ("saremo in 5"): lo legge lo staff nella scheda Da verificare
-  await db.query(
+  const { rowCount } = await db.query(
     `INSERT INTO inbox (wa_message_id, sender, sender_name, body, status, error, reservation_id)
      VALUES ($1, $2, $3, $4, 'errore', $5, $6) ON CONFLICT (wa_message_id) DO NOTHING`,
     [
@@ -285,6 +288,7 @@ async function handleCustomerMessage(msg, contactName) {
       rows[0].id,
     ],
   );
+  if (rowCount) push.notify('verifica', { title: 'Risposta di un cliente', note: 'Apri Da verificare per leggerla' });
   return true;
 }
 

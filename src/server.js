@@ -10,6 +10,8 @@ const auth = require('./auth');
 const settings = require('./settings');
 const reminders = require('./reminders');
 const wa = require('./wa-client');
+const push = require('./push');
+const users = require('./users');
 const { todayIn } = require('./dates');
 
 const app = express();
@@ -48,10 +50,59 @@ app.use(auth.requireSession);
 
 app.use(express.static(PUBLIC_DIR));
 
+const wrap = (fn) => (req, res, next) => fn(req, res).catch(next);
+
+// ---- Profilo dell'utente collegato (accessibile anche con password provvisoria) ----
+
+const me = express.Router();
+
+me.get('/', (req, res) => {
+  const { id, username, name, role, must_change, notify } = req.user;
+  res.json({ id, username, name, role, mustChange: must_change, notify });
+});
+
+me.post('/password', wrap(async (req, res) => {
+  const key = `pw|${req.user.id}`;
+  if (!auth.allow(key, 10)) throw new reservations.ValidationError('troppi tentativi: riprova tra 15 minuti');
+  const user = await users.changeOwnPassword(req.user.id, req.body.current, req.body.password);
+  auth.forgive(key);
+  // gli altri dispositivi vengono scollegati, notifiche comprese; questo si registra di nuovo da solo
+  await db.query('DELETE FROM push_subscriptions WHERE user_id = $1', [user.id]);
+  auth.startSession(req, res, user); // questo dispositivo resta collegato
+  res.json({ ok: true });
+}));
+
+me.use(auth.requirePasswordChanged);
+
+me.put('/notify', wrap(async (req, res) => {
+  await users.setNotify(req.user.id, req.body.notify);
+  res.json({ ok: true });
+}));
+
+me.get('/push-key', wrap(async (_req, res) => res.json({ key: await push.publicKey() })));
+
+me.post('/push', wrap(async (req, res) => {
+  await push.subscribe(req.user.id, req.body.subscription, `https://${req.hostname}`);
+  res.status(201).json({ ok: true });
+}));
+
+me.delete('/push', wrap(async (req, res) => {
+  await push.unsubscribe(req.user.id, req.body.endpoint);
+  res.status(204).end();
+}));
+
+me.post('/push/test', wrap(async (req, res) => res.json({ devices: await push.sendTest(req.user.id) })));
+
+app.use('/api/me', me);
+app.use('/api', auth.requirePasswordChanged);
+
 // ---- API -------------------------------------------------------------------
 
 const api = express.Router();
-const wrap = (fn) => (req, res, next) => fn(req, res).catch(next);
+// solo amministratori: configurazione, utenti e modifica dei tavoli
+api.use(['/settings', '/users'], auth.requireAdmin);
+api.post('/tables', auth.requireAdmin);
+api.patch('/tables/:id', auth.requireAdmin);
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -103,32 +154,55 @@ api.get('/reservations', wrap(async (req, res) => {
 
 api.post('/reservations', wrap(async (req, res) => {
   const input = reservationInput(req.body, false);
-  const out = await reservations.create({ ...input, source: 'manuale', createdBy: req.user });
+  const out = await reservations.create({ ...input, source: 'manuale', createdBy: req.user.name });
   if (req.body.inboxId) {
     await db.query(
       `UPDATE inbox SET status='risolto', reservation_id=$2 WHERE id=$1 AND status='errore'`,
       [Number(req.body.inboxId), out.reservation.id],
     );
   }
+  push.notify('nuova', { reservation: out.reservation, actorId: req.user.id, note: out.warning ? 'tavolo da assegnare' : '' });
   res.status(201).json(out);
 }));
 
 api.patch('/reservations/:id', wrap(async (req, res) => {
   const input = reservationInput(req.body, true);
-  res.json(await reservations.update(Number(req.params.id), input));
+  const { previous, ...out } = await reservations.update(Number(req.params.id), { ...input, updatedBy: req.user.name });
+  const event = reservations.changeEvent(previous, out.reservation);
+  if (event) push.notify(event, { reservation: out.reservation, actorId: req.user.id });
+  res.json(out);
 }));
 
 api.delete('/reservations/:id', wrap(async (req, res) => {
-  await reservations.remove(Number(req.params.id));
+  const r = await reservations.remove(Number(req.params.id));
+  if (r.status === 'confermata') push.notify('disdetta', { reservation: r, actorId: req.user.id, title: 'Prenotazione eliminata' });
   res.status(204).end();
 }));
 
 api.post('/reservations/:id/cancel', wrap(async (req, res) => {
-  res.json(await reservations.cancel(Number(req.params.id), req.body.reason));
+  const out = await reservations.cancel(Number(req.params.id), req.body.reason, req.user.name);
+  push.notify('disdetta', { reservation: out.reservation, actorId: req.user.id });
+  res.json(out);
 }));
 
 api.post('/reservations/:id/reminder', wrap(async (req, res) => {
   res.json({ reservation: await reminders.sendNow(Number(req.params.id)) });
+}));
+
+// Utenti
+api.get('/users', wrap(async (_req, res) => res.json(await users.list())));
+
+const publicUser = ({ id, username, name, role, active, must_change }) => ({ id, username, name, role, active, must_change });
+
+api.post('/users', wrap(async (req, res) => {
+  res.status(201).json(publicUser(await users.create(req.body)));
+}));
+
+api.patch('/users/:id', wrap(async (req, res) => {
+  if (Number(req.params.id) === req.user.id && req.body.password !== undefined) {
+    throw new reservations.ValidationError('cambia la tua password dalla scheda Profilo');
+  }
+  res.json(publicUser(await users.update(Number(req.params.id), req.body)));
 }));
 
 // Impostazioni
@@ -216,6 +290,8 @@ async function main() {
   for (let i = 1; ; i++) {
     try {
       await db.migrate();
+      await auth.init();
+      await users.bootstrap();
       break;
     } catch (e) {
       if (i >= 10) throw e;
