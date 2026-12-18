@@ -12,6 +12,10 @@ function todayIn(timeZone, now = new Date()) {
   }).format(now);
 }
 
+function timeIn(timeZone, now = new Date()) {
+  return new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
+}
+
 function parseISODate(iso) {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d));
@@ -47,4 +51,4 @@ function formatIt(iso) {
   return `${giorni[weekday(iso)]} ${d}/${m}/${y}`;
 }
 
-module.exports = { todayIn, addDays, weekday, isValidDate, toMinutes, formatIt };
+module.exports = { todayIn, timeIn, addDays, weekday, isValidDate, toMinutes, formatIt };

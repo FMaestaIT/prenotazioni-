@@ -57,6 +57,60 @@ CREATE TABLE IF NOT EXISTS inbox (
   reservation_id  INTEGER REFERENCES reservations(id) ON DELETE SET NULL
 );
 CREATE INDEX IF NOT EXISTS inbox_status_idx ON inbox(status);
+
+CREATE TABLE IF NOT EXISTS settings (
+  key         TEXT PRIMARY KEY,
+  value       JSONB NOT NULL,
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Promemoria al cliente
+ALTER TABLE reservations
+  ADD COLUMN IF NOT EXISTS reminder_optout      BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS reminder_status      TEXT
+    CHECK (reminder_status IN ('in_invio', 'inviato', 'confermato', 'disdetto', 'errore')),
+  ADD COLUMN IF NOT EXISTS reminder_claim       UUID,
+  ADD COLUMN IF NOT EXISTS reminder_claimed_at  TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS reminder_attempts    INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS reminder_sent_at     TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS reminder_answered_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS reminder_message_id  TEXT,
+  ADD COLUMN IF NOT EXISTS reminder_to          TEXT,
+  ADD COLUMN IF NOT EXISTS reminder_error       TEXT;
+CREATE INDEX IF NOT EXISTS reservations_reminder_msg_idx ON reservations(reminder_message_id);
+CREATE INDEX IF NOT EXISTS reservations_reminder_to_idx ON reservations(reminder_to);
+
+-- Personale
+CREATE TABLE IF NOT EXISTS users (
+  id              SERIAL PRIMARY KEY,
+  username        TEXT NOT NULL UNIQUE,
+  name            TEXT NOT NULL,
+  role            TEXT NOT NULL CHECK (role IN ('admin', 'operatore')),
+  password_hash   TEXT NOT NULL,
+  must_change     BOOLEAN NOT NULL DEFAULT FALSE,
+  active          BOOLEAN NOT NULL DEFAULT TRUE,
+  session_version INTEGER NOT NULL DEFAULT 1,
+  notify          TEXT[] NOT NULL DEFAULT '{nuova,disdetta,verifica}',
+  last_login_at   TIMESTAMPTZ,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id          SERIAL PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  endpoint    TEXT NOT NULL UNIQUE,
+  p256dh      TEXT NOT NULL,
+  auth        TEXT NOT NULL,
+  origin      TEXT NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS app_secrets (
+  key    TEXT PRIMARY KEY,
+  value  JSONB NOT NULL
+);
+
+ALTER TABLE reservations ADD COLUMN IF NOT EXISTS updated_by TEXT;
 `;
 
 async function migrate() {

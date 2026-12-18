@@ -4,7 +4,7 @@
 // con rete assente (mostra l'ultima versione dell'interfaccia).
 // I dati (/api) NON vengono mai messi in cache: le prenotazioni sono sempre lette dal server.
 
-const CACHE = 'prenotazioni-v2';
+const CACHE = 'prenotazioni-v4';
 // solo file pubblici: le pagine protette entrano in cache alla prima apertura dopo il login
 const SHELL = ['/login.html', '/style.css', '/manifest.webmanifest', '/icons/icon-192.png'];
 
@@ -42,5 +42,39 @@ self.addEventListener('fetch', (event) => {
         return res;
       })
       .catch(async () => (await caches.match(req)) || (await caches.match('/')) || caches.match('/login.html')),
+  );
+});
+
+// ---- Notifiche push --------------------------------------------------------
+
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data.json();
+  } catch { /* mostra comunque una notifica: iOS revoca il permesso se non compare nulla */ }
+  event.waitUntil(
+    (async () => {
+      await self.registration.showNotification(data.title || 'Prenotazioni', {
+        body: data.body || '',
+        tag: data.tag,
+        renotify: Boolean(data.tag),
+        icon: '/icons/icon-192.png',
+        data: { url: data.url || '/' },
+      });
+      for (const c of await self.clients.matchAll({ type: 'window' })) c.postMessage({ type: 'aggiorna' });
+    })(),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = event.notification.data?.url || '/';
+  event.waitUntil(
+    (async () => {
+      const [client] = await self.clients.matchAll({ type: 'window' });
+      if (!client) return self.clients.openWindow(url);
+      client.postMessage({ type: 'apri', url });
+      return client.focus();
+    })(),
   );
 });

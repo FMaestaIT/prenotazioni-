@@ -17,7 +17,7 @@ Note: seggiolone, allergia noci
 ```
 
 - **Obbligatori:** Nome, Data, Ora, Persone
-- **Facoltativi:** Tel, Note, Tavolo (per scegliere un tavolo preciso, es. `Tavolo: T5`)
+- **Facoltativi:** Tel, Note, Tavolo (per scegliere un tavolo preciso, es. `Tavolo: T5`), Promemoria (`Promemoria: no` per non inviare il promemoria WhatsApp al cliente)
 - **Data:** `29/11`, `29/11/2026`, `oggi`, `stasera`, `domani`, `dopodomani`, oppure un giorno della settimana (`sabato` = il prossimo sabato, oggi incluso). Se manca l'anno e la data è già passata, vale per l'anno prossimo.
 - **Ora:** `20:30`, `20.30` oppure `20`
 - Al posto di `PRENOTAZIONE` va bene anche `PREN`

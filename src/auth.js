@@ -2,23 +2,26 @@
 
 /*
  * Login con pagina dedicata e cookie di sessione firmato (HMAC).
- * Sostituisce la Basic Auth, che le web app installate su iOS gestiscono male.
- * Sessione senza stato lato server: il cookie contiene utente e scadenza, firmati.
+ * Il cookie contiene solo id utente, versione della sessione e scadenza: profilo e
+ * stato si leggono dal database a ogni richiesta, quindi una disattivazione vale subito.
  */
 
 const crypto = require('crypto');
 const express = require('express');
 const config = require('./config');
+const secrets = require('./secrets');
+const users = require('./users');
 
 const COOKIE = 'prenotazioni_sess';
 
-function secret() {
-  // senza SESSION_SECRET la chiave deriva dalla password: cambiandola si invalidano le sessioni
-  return config.sessionSecret || crypto.createHash('sha256').update(`sess:${config.adminPassword}`).digest('hex');
+let secret = config.sessionSecret;
+async function init() {
+  secret ||= await secrets.getOrCreate('session', () => crypto.randomBytes(32).toString('hex'));
 }
 
 function sign(payload) {
-  return crypto.createHmac('sha256', secret()).update(payload).digest('base64url');
+  if (!secret) throw new Error('chiave di sessione non inizializzata');
+  return crypto.createHmac('sha256', secret).update(payload).digest('base64url');
 }
 
 function safeEqual(a, b) {
@@ -29,7 +32,7 @@ function safeEqual(a, b) {
 
 function makeToken(user) {
   const exp = Date.now() + config.sessionDays * 864e5;
-  const payload = Buffer.from(JSON.stringify({ u: user, exp })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ id: user.id, v: user.session_version, exp })).toString('base64url');
   return `${payload}.${sign(payload)}`;
 }
 
@@ -39,7 +42,7 @@ function readToken(token) {
   if (!safeEqual(sig, sign(payload))) return null;
   try {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString());
-    if (!data.exp || data.exp < Date.now()) return null;
+    if (!Number.isInteger(data.id) || !data.exp || data.exp < Date.now()) return null;
     return data;
   } catch {
     return null;
@@ -50,7 +53,12 @@ function getCookie(req, name) {
   const header = req.get('cookie') || '';
   for (const part of header.split(';')) {
     const [k, ...v] = part.trim().split('=');
-    if (k === name) return decodeURIComponent(v.join('='));
+    if (k !== name) continue;
+    try {
+      return decodeURIComponent(v.join('='));
+    } catch {
+      return null;
+    }
   }
   return null;
 }
@@ -67,26 +75,30 @@ function setSessionCookie(req, res, value, maxAgeSec) {
   res.append('Set-Cookie', attrs.join('; '));
 }
 
-// ---- Limite ai tentativi di login (per IP, in memoria) ----------------------
+const startSession = (req, res, user) => setSessionCookie(req, res, makeToken(user), config.sessionDays * 86400);
+
+// ---- Limite ai tentativi (in memoria) ----------------------------------------
+// Per utente+IP, così chi sbaglia non blocca i colleghi sulla stessa rete, più un tetto per IP.
 const attempts = new Map();
 const WINDOW_MS = 15 * 60 * 1000;
-const MAX_FAILS = 10;
+const MAX_USER = 10;
+const MAX_IP = 50;
 
-function tooMany(ip) {
-  const a = attempts.get(ip);
-  if (!a) return false;
-  if (Date.now() - a.first > WINDOW_MS) {
-    attempts.delete(ip);
-    return false;
+/** Conta il tentativo prima della verifica. Restituisce false se il limite è superato. */
+function allow(key, max) {
+  const now = Date.now();
+  if (attempts.size > 10000) {
+    for (const [k, a] of attempts) if (now - a.first > WINDOW_MS) attempts.delete(k);
   }
-  return a.count >= MAX_FAILS;
+  const a = attempts.get(key);
+  if (!a || now - a.first > WINDOW_MS) {
+    attempts.set(key, { first: now, count: 1 });
+    return true;
+  }
+  a.count += 1;
+  return a.count <= max;
 }
-
-function recordFail(ip) {
-  const a = attempts.get(ip);
-  if (!a || Date.now() - a.first > WINDOW_MS) attempts.set(ip, { first: Date.now(), count: 1 });
-  else a.count += 1;
-}
+const forgive = (key) => attempts.delete(key);
 
 // ---- Router e middleware ------------------------------------------------------
 
@@ -94,20 +106,21 @@ function router() {
   const r = express.Router();
   r.use(express.urlencoded({ extended: false, limit: '10kb' }));
 
-  r.post('/login', (req, res) => {
-    if (!config.adminPassword) return res.status(500).send('Imposta ADMIN_PASSWORD per usare la dashboard.');
-    const ip = req.ip;
-    if (tooMany(ip)) return res.redirect(303, '/login.html?errore=bloccato');
+  r.post('/login', async (req, res, next) => {
+    try {
+      const username = users.cleanUsername(req.body?.username).slice(0, 60);
+      const key = `${req.ip}|${username}`;
+      if (!allow(`ip|${req.ip}`, MAX_IP) || !allow(key, MAX_USER)) return res.redirect(303, '/login.html?errore=bloccato');
 
-    const { username = '', password = '' } = req.body || {};
-    const ok = safeEqual(username, config.adminUser) && safeEqual(password, config.adminPassword);
-    if (!ok) {
-      recordFail(ip);
-      return res.redirect(303, '/login.html?errore=credenziali');
+      const user = await users.authenticate(username, req.body?.password ?? '');
+      if (!user) return res.redirect(303, '/login.html?errore=credenziali');
+      forgive(key);
+      forgive(`ip|${req.ip}`);
+      startSession(req, res, user);
+      res.redirect(303, '/');
+    } catch (e) {
+      next(e);
     }
-    attempts.delete(ip);
-    setSessionCookie(req, res, makeToken(username), config.sessionDays * 86400);
-    res.redirect(303, '/');
   });
 
   r.post('/logout', (req, res) => {
@@ -118,15 +131,30 @@ function router() {
   return r;
 }
 
-function requireSession(req, res, next) {
-  if (!config.adminPassword) return res.status(500).send('Imposta ADMIN_PASSWORD per usare la dashboard.');
-  const session = readToken(getCookie(req, COOKIE));
-  if (session) {
-    req.user = session.u;
-    return next();
+async function requireSession(req, res, next) {
+  try {
+    const session = readToken(getCookie(req, COOKIE));
+    const user = session && (await users.getById(session.id));
+    if (user && user.active && user.session_version === session.v) {
+      req.user = user;
+      return next();
+    }
+    if (req.path.startsWith('/api/')) return res.status(401).json({ error: 'sessione scaduta' });
+    res.redirect(303, '/login.html');
+  } catch (e) {
+    next(e);
   }
-  if (req.path.startsWith('/api/')) return res.status(401).json({ error: 'sessione scaduta' });
-  res.redirect(303, '/login.html');
 }
 
-module.exports = { router, requireSession, makeToken, readToken };
+/** Con la password provvisoria si può solo cambiarla. */
+function requirePasswordChanged(req, res, next) {
+  if (req.user.must_change) return res.status(403).json({ error: 'cambia prima la password provvisoria' });
+  next();
+}
+
+function requireAdmin(req, res, next) {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'operazione riservata agli amministratori' });
+  next();
+}
+
+module.exports = { init, router, requireSession, requirePasswordChanged, requireAdmin, startSession, makeToken, readToken, allow, forgive, COOKIE };

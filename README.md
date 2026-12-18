@@ -15,6 +15,8 @@ Staff ──► Gruppo WhatsApp ──► Meta Cloud API ──webhook──► 
 - Assegnazione automatica del tavolo libero più piccolo adatto al gruppo, con controllo delle sovrapposizioni (`SLOT_MINUTES`, default 120)
 - Risposta nel gruppo con numero della prenotazione e tavolo, oppure con l'errore da correggere
 - Dashboard installabile come app su Android e iPhone (PWA), con pagina di login e sessione di 30 giorni: vista giorno, coperti, prenotazioni senza tavolo, modifica, annullamento ed eliminazione, stato arrivata/non presentata, gestione tavoli
+- **Promemoria al cliente** via WhatsApp con pulsanti di conferma e disdetta, configurabile dalla scheda **Impostazioni** ([docs/PROMEMORIA.md](docs/PROMEMORIA.md))
+- **Utenti con profilo** (amministratore, operatore) e **notifiche push** su Android, iPhone e PC ([docs/UTENTI-NOTIFICHE.md](docs/UTENTI-NOTIFICHE.md))
 - Coda **Da verificare** per i messaggi non interpretati, da cui creare la prenotazione a mano
 - Webhook con verifica della firma `X-Hub-Signature-256` e deduplica dei messaggi reinviati da Meta
 
@@ -52,7 +54,7 @@ La dashboard è una **PWA** (Progressive Web App): si installa sul telefono come
 
 Dall'app il personale vede le prenotazioni per giorno, le modifica (dati, tavolo, stato) e le elimina. **Annullata** serve per le disdette e resta visibile nello storico; **Elimina** cancella definitivamente, per errori di inserimento o doppioni.
 
-**Accesso.** Pagina di login con `ADMIN_USER` / `ADMIN_PASSWORD` e cookie di sessione firmato (HttpOnly, Secure su HTTPS, SameSite=Lax) valido `SESSION_DAYS` giorni, così il personale non deve rifare il login a ogni apertura. Dopo 10 tentativi errati in 15 minuti l'IP viene bloccato temporaneamente. Il pulsante **Esci** chiude la sessione. Cambiando `ADMIN_PASSWORD` o `SESSION_SECRET` tutte le sessioni vengono invalidate. (Prima si usava la Basic Auth del browser, che le web app installate su iOS gestiscono male.)
+**Accesso.** Ogni persona ha il proprio utente, con cookie di sessione firmato (HttpOnly, Secure su HTTPS, SameSite=Lax) valido `SESSION_DAYS` giorni. Dopo 10 tentativi errati in 15 minuti l'accesso viene bloccato temporaneamente. Profili, gestione utenti e notifiche push: [docs/UTENTI-NOTIFICHE.md](docs/UTENTI-NOTIFICHE.md).
 
 Note:
 - Serve HTTPS (su Azure Container Apps è già attivo); in locale funziona solo su `localhost`.
@@ -114,8 +116,8 @@ Note:
 | Variabile | Descrizione |
 |---|---|
 | `DATABASE_URL`, `DATABASE_SSL` | Connessione PostgreSQL (`DATABASE_SSL=true` per Azure) |
-| `ADMIN_USER`, `ADMIN_PASSWORD` | Credenziali della pagina di login |
-| `SESSION_SECRET`, `SESSION_DAYS` | Chiave di firma delle sessioni (consigliata in produzione) e durata in giorni (default 30) |
+| `ADMIN_USER`, `ADMIN_PASSWORD` | Primo amministratore: usate solo se non esistono ancora utenti |
+| `SESSION_SECRET`, `SESSION_DAYS` | Chiave di firma delle sessioni (facoltativa, altrimenti generata e salvata nel database) e durata in giorni (default 30) |
 | `TRUST_PROXY_HOPS` | Proxy davanti all'app, per leggere l'IP reale del client (default 1, l'ingress di Container Apps) |
 | `TZ_RISTORANTE` | Fuso orario per "oggi" e "domani" (default `Europe/Rome`) |
 | `SLOT_MINUTES` | Minuti di occupazione di un tavolo (default 120) |
@@ -132,17 +134,22 @@ Note:
 ```
 src/server.js        API REST, autenticazione, avvio e migrazione del DB
 src/whatsapp.js      webhook Meta, verifica firma, elaborazione comandi, risposte
+src/wa-client.js     invio di testi e template tramite la Cloud API
+src/reminders.js     promemoria ai clienti e gestione delle risposte
+src/users.js         utenti, profili e password
+src/push.js          notifiche push al personale
+src/settings.js      impostazioni modificabili dalla dashboard
 src/parser.js        lettura del formato fisso
 src/reservations.js  logica prenotazioni e assegnazione tavoli
 src/db.js            schema PostgreSQL
 public/              dashboard (HTML/JS senza build)
+scripts/users.js     elenco utenti e recupero password
 scripts/groups.js    creazione ed elenco dei gruppi via Groups API
 ```
 
 ## Possibili evoluzioni
 
-- Utenti personali per lo staff, oppure login con Entra ID, al posto dell'utenza condivisa
+- Login con Entra ID
 - Piantina della sala con trascinamento dei tavoli
 - Turni e orari di apertura, con blocco delle prenotazioni a ristorante chiuso
-- Promemoria al cliente via template WhatsApp il giorno prima
 - Parsing con LLM come fallback per i messaggi in testo libero
