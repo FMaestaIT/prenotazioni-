@@ -57,6 +57,28 @@ CREATE TABLE IF NOT EXISTS inbox (
   reservation_id  INTEGER REFERENCES reservations(id) ON DELETE SET NULL
 );
 CREATE INDEX IF NOT EXISTS inbox_status_idx ON inbox(status);
+
+CREATE TABLE IF NOT EXISTS settings (
+  key         TEXT PRIMARY KEY,
+  value       JSONB NOT NULL,
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Promemoria al cliente
+ALTER TABLE reservations
+  ADD COLUMN IF NOT EXISTS reminder_optout      BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS reminder_status      TEXT
+    CHECK (reminder_status IN ('in_invio', 'inviato', 'confermato', 'disdetto', 'errore')),
+  ADD COLUMN IF NOT EXISTS reminder_claim       UUID,
+  ADD COLUMN IF NOT EXISTS reminder_claimed_at  TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS reminder_attempts    INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS reminder_sent_at     TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS reminder_answered_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS reminder_message_id  TEXT,
+  ADD COLUMN IF NOT EXISTS reminder_to          TEXT,
+  ADD COLUMN IF NOT EXISTS reminder_error       TEXT;
+CREATE INDEX IF NOT EXISTS reservations_reminder_msg_idx ON reservations(reminder_message_id);
+CREATE INDEX IF NOT EXISTS reservations_reminder_to_idx ON reservations(reminder_to);
 `;
 
 async function migrate() {

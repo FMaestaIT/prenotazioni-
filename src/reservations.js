@@ -4,12 +4,14 @@ const db = require('./db');
 const config = require('./config');
 const { toMinutes } = require('./dates');
 
-class NotFoundError extends Error {}
-class ValidationError extends Error {}
+const { NotFoundError, ValidationError } = require('./errors');
 
 const SELECT = `
   SELECT r.*, t.name AS table_name, t.seats AS table_seats
   FROM reservations r LEFT JOIN tables t ON t.id = r.table_id`;
+
+const RESET_REMINDER = `, reminder_status=NULL, reminder_claim=NULL, reminder_claimed_at=NULL, reminder_attempts=0,
+  reminder_sent_at=NULL, reminder_answered_at=NULL, reminder_message_id=NULL, reminder_to=NULL, reminder_error=NULL`;
 
 function overlaps(a, b) {
   return Math.abs(toMinutes(a) - toMinutes(b)) < config.slotMinutes;
@@ -106,8 +108,8 @@ async function create(data) {
     }
 
     const { rows } = await client.query(
-      `INSERT INTO reservations (name, phone, date, time, party_size, notes, table_id, source, created_by, wa_message_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      `INSERT INTO reservations (name, phone, date, time, party_size, notes, table_id, source, created_by, wa_message_id, reminder_optout)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
       [
         data.name,
         data.phone || null,
@@ -119,6 +121,7 @@ async function create(data) {
         data.source || 'manuale',
         data.createdBy || null,
         data.waMessageId || null,
+        data.reminder === false,
       ],
     );
     return { reservation: await getById(rows[0].id, client), warning };
@@ -142,7 +145,14 @@ async function update(id, changes) {
       notes: changes.notes !== undefined ? changes.notes : current.notes,
       status: changes.status ?? current.status,
       tableId: current.table_id,
+      reminderOptout: changes.reminder !== undefined ? !changes.reminder : current.reminder_optout,
     };
+    // nuova data, ora o telefono (o prenotazione riattivata): il promemoria già inviato non vale più
+    const resetReminder =
+      next.date !== current.date ||
+      next.time !== current.time ||
+      next.phone !== current.phone ||
+      (current.status === 'annullata' && next.status !== 'annullata');
 
     let warning = null;
     const slotChanged =
@@ -173,8 +183,9 @@ async function update(id, changes) {
 
     await client.query(
       `UPDATE reservations SET name=$1, phone=$2, date=$3, time=$4, party_size=$5, notes=$6,
-         status=$7, table_id=$8, updated_at=now() WHERE id=$9`,
-      [next.name, next.phone, next.date, next.time, next.partySize, next.notes, next.status, next.tableId, id],
+         status=$7, table_id=$8, reminder_optout=$10, updated_at=now()
+         ${resetReminder ? RESET_REMINDER : ''} WHERE id=$9`,
+      [next.name, next.phone, next.date, next.time, next.partySize, next.notes, next.status, next.tableId, id, next.reminderOptout],
     );
     return { reservation: await getById(id, client), warning };
   });

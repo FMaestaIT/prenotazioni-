@@ -4,7 +4,7 @@
 // con rete assente (mostra l'ultima versione dell'interfaccia).
 // I dati (/api) NON vengono mai messi in cache: le prenotazioni sono sempre lette dal server.
 
-const CACHE = 'prenotazioni-v2';
+const CACHE = 'prenotazioni-v3';
 // solo file pubblici: le pagine protette entrano in cache alla prima apertura dopo il login
 const SHELL = ['/login.html', '/style.css', '/manifest.webmanifest', '/icons/icon-192.png'];
 

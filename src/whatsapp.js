@@ -5,6 +5,8 @@ const express = require('express');
 const config = require('./config');
 const db = require('./db');
 const reservations = require('./reservations');
+const reminders = require('./reminders');
+const wa = require('./wa-client');
 const { parseMessage } = require('./parser');
 const { formatIt } = require('./dates');
 
@@ -12,19 +14,10 @@ const log = (...a) => console.log('[whatsapp]', ...a);
 
 // ---- Invio messaggi -------------------------------------------------------
 
-async function sendText({ groupId, to, body }) {
-  if (!config.wa.reply || !config.wa.accessToken || !config.wa.phoneNumberId) return;
-  const url = `https://graph.facebook.com/${config.wa.graphVersion}/${config.wa.phoneNumberId}/messages`;
-  const payload = groupId
-    ? { messaging_product: 'whatsapp', recipient_type: 'group', to: groupId, type: 'text', text: { body } }
-    : { messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'text', text: { body } };
+async function sendText(msg) {
+  if (!config.wa.reply || !wa.isConfigured()) return;
   try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${config.wa.accessToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) log('invio fallito', res.status, await res.text());
+    await wa.sendText(msg);
   } catch (e) {
     log('invio fallito', e.message);
   }
@@ -52,6 +45,11 @@ function isAllowedSender(msg) {
 }
 
 async function handleMessage(msg, contactName) {
+  // risposte dei clienti ai promemoria: i pulsanti valgono per chiunque,
+  // il testo solo se non arriva dallo staff
+  if (!msg.group_id && (msg.type === 'button' || !isAllowedSender(msg))) {
+    if (await reminders.handleCustomerMessage(msg, contactName)) return;
+  }
   if (msg.type !== 'text' || !msg.text?.body) return;
 
   if (!isAllowedSender(msg)) {
@@ -117,6 +115,9 @@ async function handlePayload(payload) {
         const names = Object.fromEntries((value.contacts || []).map((c) => [c.wa_id, c.profile?.name]));
         for (const msg of value.messages || []) {
           await handleMessage(msg, names[msg.from]).catch((e) => log('errore messaggio', e));
+        }
+        for (const st of value.statuses || []) {
+          await reminders.handleStatus(st).catch((e) => log('errore stato', e));
         }
       } else if (change.field.startsWith('group_')) {
         // group_lifecycle_update contiene group_id e invite_link dopo la creazione del gruppo

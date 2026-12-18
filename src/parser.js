@@ -46,6 +46,8 @@ const FIELD_ALIASES = {
   note: 'notes',
   nota: 'notes',
   tavolo: 'table',
+  promemoria: 'reminder',
+  reminder: 'reminder',
 };
 
 const WEEKDAYS = {
@@ -122,6 +124,13 @@ function parsePartySize(raw) {
   return { value: n };
 }
 
+function parseYesNo(raw) {
+  const v = normalize(raw);
+  if (v === 'si') return { value: true };
+  if (v === 'no') return { value: false };
+  return { error: `promemoria non valido "${raw}" (usa si oppure no)` };
+}
+
 function parsePhone(raw) {
   const digits = raw.replace(/[^\d+]/g, '');
   if (digits.replace(/\D/g, '').length < 6) return { error: `telefono non valido "${raw}"` };
@@ -196,6 +205,9 @@ function parseMessage(text, ctx = {}) {
         break;
       case 'phone':
         parsed = parsePhone(value);
+        break;
+      case 'reminder':
+        parsed = parseYesNo(value);
         break;
       default:
         parsed = { value: value.slice(0, 500) };

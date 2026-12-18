@@ -15,6 +15,7 @@ Staff ──► Gruppo WhatsApp ──► Meta Cloud API ──webhook──► 
 - Assegnazione automatica del tavolo libero più piccolo adatto al gruppo, con controllo delle sovrapposizioni (`SLOT_MINUTES`, default 120)
 - Risposta nel gruppo con numero della prenotazione e tavolo, oppure con l'errore da correggere
 - Dashboard installabile come app su Android e iPhone (PWA), con pagina di login e sessione di 30 giorni: vista giorno, coperti, prenotazioni senza tavolo, modifica, annullamento ed eliminazione, stato arrivata/non presentata, gestione tavoli
+- **Promemoria al cliente** via WhatsApp con pulsanti di conferma e disdetta, configurabile dalla scheda **Impostazioni** ([docs/PROMEMORIA.md](docs/PROMEMORIA.md))
 - Coda **Da verificare** per i messaggi non interpretati, da cui creare la prenotazione a mano
 - Webhook con verifica della firma `X-Hub-Signature-256` e deduplica dei messaggi reinviati da Meta
 
@@ -132,6 +133,9 @@ Note:
 ```
 src/server.js        API REST, autenticazione, avvio e migrazione del DB
 src/whatsapp.js      webhook Meta, verifica firma, elaborazione comandi, risposte
+src/wa-client.js     invio di testi e template tramite la Cloud API
+src/reminders.js     promemoria ai clienti e gestione delle risposte
+src/settings.js      impostazioni modificabili dalla dashboard
 src/parser.js        lettura del formato fisso
 src/reservations.js  logica prenotazioni e assegnazione tavoli
 src/db.js            schema PostgreSQL
@@ -144,5 +148,4 @@ scripts/groups.js    creazione ed elenco dei gruppi via Groups API
 - Utenti personali per lo staff, oppure login con Entra ID, al posto dell'utenza condivisa
 - Piantina della sala con trascinamento dei tavoli
 - Turni e orari di apertura, con blocco delle prenotazioni a ristorante chiuso
-- Promemoria al cliente via template WhatsApp il giorno prima
 - Parsing con LLM come fallback per i messaggi in testo libero

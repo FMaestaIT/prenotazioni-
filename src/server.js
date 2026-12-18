@@ -7,6 +7,9 @@ const db = require('./db');
 const reservations = require('./reservations');
 const whatsapp = require('./whatsapp');
 const auth = require('./auth');
+const settings = require('./settings');
+const reminders = require('./reminders');
+const wa = require('./wa-client');
 const { todayIn } = require('./dates');
 
 const app = express();
@@ -80,6 +83,7 @@ function reservationInput(body, partial) {
   if (body.phone !== undefined) out.phone = String(body.phone).trim() || null;
   if (body.notes !== undefined) out.notes = String(body.notes).trim() || null;
   if (body.table !== undefined) out.table = body.table === null ? null : String(body.table);
+  if (body.reminder !== undefined) out.reminder = body.reminder === true;
   if (body.status !== undefined) {
     if (!['confermata', 'annullata', 'arrivata', 'no_show'].includes(body.status)) errors.push('stato non valido');
     else out.status = body.status;
@@ -121,6 +125,29 @@ api.delete('/reservations/:id', wrap(async (req, res) => {
 
 api.post('/reservations/:id/cancel', wrap(async (req, res) => {
   res.json(await reservations.cancel(Number(req.params.id), req.body.reason));
+}));
+
+api.post('/reservations/:id/reminder', wrap(async (req, res) => {
+  res.json({ reservation: await reminders.sendNow(Number(req.params.id)) });
+}));
+
+// Impostazioni
+const settingsView = (values) => ({
+  values,
+  defaults: settings.DEFAULTS,
+  whatsapp: { configured: wa.isConfigured(), signed: Boolean(config.wa.appSecret) },
+});
+
+api.get('/settings', wrap(async (_req, res) => {
+  res.json(settingsView(await settings.get()));
+}));
+
+api.put('/settings', wrap(async (req, res) => {
+  res.json(settingsView(await settings.save(req.body)));
+}));
+
+api.post('/settings/test-reminder', wrap(async (req, res) => {
+  res.json(await reminders.sendTest(req.body.phone));
 }));
 
 // Tavoli
@@ -196,6 +223,7 @@ async function main() {
       await new Promise((r) => setTimeout(r, 3000));
     }
   }
+  reminders.start();
   app.listen(config.port, () => console.log(`in ascolto sulla porta ${config.port}`));
 }
 

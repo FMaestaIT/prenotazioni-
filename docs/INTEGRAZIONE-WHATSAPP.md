@@ -147,7 +147,7 @@ Se il numero non ha la spunta verificata, lo staff può scrivere le prenotazioni
 - Si sottoscrive solo il campo `messages`, e `WA_GROUP_IDS` resta vuoto.
 - Le due modalità possono convivere: si può partire in 1:1 e passare al gruppo quando l'OBA viene approvato.
 
-Le risposte dell'app rientrano nella finestra di 24 ore aperta dal messaggio dello staff. Dalla dashboard non vengono inviati messaggi di propria iniziativa.
+Le risposte dell'app rientrano nella finestra di 24 ore aperta dal messaggio dello staff. I promemoria ai clienti usano invece un template approvato da Meta: vedi [PROMEMORIA.md](PROMEMORIA.md).
 
 ## Test end-to-end
 

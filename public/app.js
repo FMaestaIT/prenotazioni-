@@ -39,14 +39,23 @@ function shiftDay(iso, n) {
 
 const STATUS_LABEL = { confermata: '', arrivata: 'arrivata', no_show: 'non presentata', annullata: 'annullata' };
 
+const REMINDER = {
+  in_invio: { pill: 'invio in corso', text: 'Promemoria in invio' },
+  inviato: { pill: 'in attesa di conferma', text: 'Promemoria inviato, in attesa di risposta' },
+  confermato: { pill: 'presenza confermata', text: 'Il cliente ha confermato la presenza' },
+  disdetto: { pill: 'cliente disdice', text: 'Il cliente ha disdetto' },
+  errore: { pill: 'promemoria fallito', text: 'Promemoria non riuscito' },
+};
+
 // ---- Tab -------------------------------------------------------------------
 
 document.querySelectorAll('nav button').forEach((b) =>
   b.addEventListener('click', () => {
     document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('active', x === b));
-    for (const t of ['day', 'tables', 'inbox']) $(`#tab-${t}`).hidden = t !== b.dataset.tab;
+    for (const t of ['day', 'tables', 'inbox', 'settings']) $(`#tab-${t}`).hidden = t !== b.dataset.tab;
     if (b.dataset.tab === 'tables') loadTables();
     if (b.dataset.tab === 'inbox') loadInbox();
+    if (b.dataset.tab === 'settings') loadSettings().catch((e) => showResult('#settings-result', e.message, false));
   }),
 );
 
@@ -61,8 +70,9 @@ async function loadDay() {
   const active = list.filter((r) => r.status !== 'annullata');
   const covers = active.reduce((s, r) => s + r.party_size, 0);
   const unassigned = active.filter((r) => !r.table_id).length;
+  const waiting = active.filter((r) => r.reminder_status === 'inviato').length;
   $('#day-stats').textContent =
-    `${active.length} prenotazioni · ${covers} coperti` + (unassigned ? ` · ${unassigned} senza tavolo` : '');
+    `${active.length} prenotazioni · ${covers} coperti` + (unassigned ? ` · ${unassigned} senza tavolo` : '') + (waiting ? ` · ${waiting} in attesa di conferma` : '');
 
   $('#res-list').innerHTML = list.length
     ? list
@@ -74,7 +84,8 @@ async function loadDay() {
           <div class="name">${esc(r.name)} · ${r.party_size} pers.</div>
           <div class="meta">#${r.id}${r.phone ? ` · ${esc(r.phone)}` : ''}${r.notes ? ` · ${esc(r.notes)}` : ''}${r.source === 'whatsapp' ? ` · via WhatsApp${r.created_by ? ` (${esc(r.created_by)})` : ''}` : ''}</div>
         </div>
-        <div>
+        <div class="pills">
+          ${r.status === 'confermata' && REMINDER[r.reminder_status] ? `<span class="pill rem-${r.reminder_status}">${REMINDER[r.reminder_status].pill}</span>` : ''}
           ${STATUS_LABEL[r.status] ? `<span class="pill ${r.status}">${STATUS_LABEL[r.status]}</span>` : ''}
           ${r.status === 'annullata' ? '' : r.table_name ? `<span class="pill">${esc(r.table_name)}</span>` : '<span class="pill unassigned">da assegnare</span>'}
         </div>
@@ -122,10 +133,38 @@ async function openReservation(r, prefill = {}) {
   f.notes.value = r?.notes || '';
   f.table.value = r?.table_id || '';
   f.status.value = r?.status || 'confermata';
+  f.reminder.checked = !r?.reminder_optout;
+  showReminder(r);
   $('#res-source').hidden = !prefill.source;
   $('#res-source').textContent = prefill.source || '';
   $('#res-dialog').showModal();
 }
+
+function showReminder(r) {
+  const info = REMINDER[r?.reminder_status];
+  const canSend = r && r.status === 'confermata' && r.phone && !r.reminder_optout && !['in_invio', 'confermato'].includes(r.reminder_status);
+  $('#reminder-info').hidden = !info && !canSend;
+  $('#reminder-text').textContent = info
+    ? info.text + (r.reminder_status === 'errore' && r.reminder_error ? `: ${r.reminder_error}` : '')
+    : 'Promemoria non ancora inviato';
+  $('#reminder-send').hidden = !canSend;
+  $('#reminder-send').textContent = info ? 'Invia di nuovo' : 'Invia ora';
+}
+
+$('#reminder-send').onclick = async (e) => {
+  const id = Number($('#res-form').id.value);
+  const btn = e.target;
+  btn.disabled = true;
+  $('#res-error').textContent = '';
+  try {
+    showReminder((await api(`/reservations/${id}/reminder`, { method: 'POST', body: {} })).reservation);
+  } catch (err) {
+    $('#res-error').textContent = err.message;
+  } finally {
+    btn.disabled = false;
+    loadDay().catch(() => {});
+  }
+};
 
 $('#res-cancel').onclick = () => $('#res-dialog').close();
 
@@ -153,6 +192,7 @@ $('#res-form').addEventListener('submit', async (e) => {
     partySize: Number(f.partySize.value),
     phone: f.phone.value,
     notes: f.notes.value,
+    reminder: f.reminder.checked,
   };
   try {
     let out;
@@ -258,6 +298,69 @@ function setInboxCount(n) {
 async function refreshInboxCount() {
   setInboxCount((await api('/inbox?status=errore')).length);
 }
+
+// ---- Impostazioni ----------------------------------------------------------
+
+function showResult(sel, msg, ok) {
+  $(sel).textContent = msg;
+  $(sel).classList.toggle('ok', ok);
+}
+
+function fillSettings({ values, whatsapp }) {
+  const f = $('#settings-form');
+  for (const [k, v] of Object.entries(values)) {
+    const el = f.elements[k];
+    if (!el) continue;
+    if (el.type === 'checkbox') el.checked = v;
+    else el.value = v;
+  }
+  const problem = !whatsapp.configured
+    ? 'WhatsApp non è configurato sul server: i promemoria non partono finché mancano WA_ACCESS_TOKEN e WA_PHONE_NUMBER_ID.'
+    : !whatsapp.signed
+      ? 'WA_APP_SECRET non è impostata: chiunque potrebbe inviare conferme o disdette false.'
+      : '';
+  $('#wa-state').hidden = !problem;
+  $('#wa-state').textContent = problem;
+}
+
+async function loadSettings() {
+  showResult('#settings-result', '', false);
+  fillSettings(await api('/settings'));
+}
+
+function readSettings() {
+  const out = {};
+  for (const el of $('#settings-form').elements) {
+    if (!el.name) continue;
+    out[el.name] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value;
+  }
+  return out;
+}
+
+$('#settings-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    fillSettings(await api('/settings', { method: 'PUT', body: readSettings() }));
+    showResult('#settings-result', 'Impostazioni salvate', true);
+  } catch (err) {
+    showResult('#settings-result', err.message, false);
+  }
+});
+
+$('#test-send').onclick = async (e) => {
+  e.target.disabled = true;
+  showResult('#test-result', 'Invio in corso...', true);
+  try {
+    // la prova usa i valori a schermo, quindi prima si salvano
+    fillSettings(await api('/settings', { method: 'PUT', body: readSettings() }));
+    const { to } = await api('/settings/test-reminder', { method: 'POST', body: { phone: $('#test-phone').value } });
+    showResult('#test-result', `Impostazioni salvate e prova inviata a +${to}`, true);
+  } catch (err) {
+    showResult('#test-result', err.message, false);
+  } finally {
+    e.target.disabled = false;
+  }
+};
 
 // ---- Avvio -----------------------------------------------------------------
 

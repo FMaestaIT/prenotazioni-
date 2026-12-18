@@ -23,6 +23,7 @@
     <nav>
       <button data-tab="day" class="active">Giorno</button>
       <button data-tab="tables">Tavoli</button>
+      <button data-tab="settings">Impostazioni</button>
       <button data-tab="inbox">Da verificare <span id="inbox-count" class="badge" hidden></span></button>
     </nav>
   </header>
@@ -57,8 +58,71 @@
     </section>
 
     <section id="tab-inbox" hidden>
-      <p class="hint">Messaggi del gruppo WhatsApp che iniziavano con una parola chiave ma non sono stati registrati.</p>
+      <p class="hint">Messaggi dello staff non registrati e risposte dei clienti ai promemoria da leggere.</p>
       <div id="inbox-list"></div>
+    </section>
+    <section id="tab-settings" hidden>
+      <form id="settings-form" class="settings">
+        <p id="wa-state" class="notice" hidden></p>
+
+        <fieldset>
+          <legend>Promemoria WhatsApp</legend>
+          <label class="check"><input type="checkbox" name="reminderEnabled"> Invia i promemoria ai clienti</label>
+          <label>Nome del ristorante <input name="restaurantName" maxlength="60"></label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Quando inviarli</legend>
+          <div class="row">
+            <label>Ore di anticipo <input name="reminderLeadHours" type="number" min="1" max="168" required></label>
+            <label>Non inviare a meno di (ore) <input name="reminderCutoffHours" type="number" min="0" max="167" required></label>
+          </div>
+          <div class="row">
+            <label>Invia dalle <input name="reminderWindowStart" type="time" required></label>
+            <label>alle <input name="reminderWindowEnd" type="time" required></label>
+          </div>
+          <label>Solo per gruppi da almeno (persone) <input name="reminderMinParty" type="number" min="1" max="200" required></label>
+          <label class="check"><input type="checkbox" name="reminderLastMinute"> Invia anche a chi prenota quando l'anticipo è già passato</label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Risposta del cliente</legend>
+          <label>Se il cliente disdice
+            <select name="onDecline">
+              <option value="annulla">Annulla la prenotazione e libera il tavolo</option>
+              <option value="segnala">Segnala soltanto, decide lo staff</option>
+            </select>
+          </label>
+          <label>Messaggio dopo la conferma <textarea name="confirmReply" rows="3" maxlength="1000"></textarea></label>
+          <label>Messaggio dopo la disdetta <textarea name="declineReply" rows="3" maxlength="1000"></textarea></label>
+          <p class="hint small">Puoi usare {nome}, {ristorante}, {data}, {ora}, {persone}, {numero}. Lascia vuoto per non rispondere.</p>
+          <label>Avvisa lo staff su WhatsApp
+            <select name="notifyStaff">
+              <option value="disdette">Solo per le disdette</option>
+              <option value="tutte">Per conferme e disdette</option>
+              <option value="nessuno">Mai</option>
+            </select>
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Template Meta</legend>
+          <p class="hint small">Il testo del promemoria si modifica in WhatsApp Manager e va approvato da Meta. Qui indichi quale template usare.</p>
+          <div class="row">
+            <label>Nome <input name="templateName" required autocapitalize="none"></label>
+            <label>Lingua <input name="templateLanguage" required autocapitalize="none"></label>
+            <label>Prefisso predefinito <input name="defaultCountryCode" inputmode="numeric" required></label>
+          </div>
+          <div class="toolbar">
+            <input id="test-phone" type="tel" placeholder="Numero di prova" aria-label="Numero di prova">
+            <button type="button" id="test-send">Invia prova</button>
+          </div>
+          <p id="test-result" class="hint small" role="status"></p>
+        </fieldset>
+
+        <p id="settings-result" class="error" role="status"></p>
+        <div class="actions"><button type="submit" class="primary">Salva impostazioni</button></div>
+      </form>
     </section>
   </main>
 
@@ -78,6 +142,11 @@
         <label>Tavolo <select name="table"></select></label>
       </div>
       <label>Note <textarea name="notes" rows="2"></textarea></label>
+      <label class="check"><input type="checkbox" name="reminder"> Invia il promemoria WhatsApp al cliente</label>
+      <div id="reminder-info" class="reminder-info" hidden>
+        <span id="reminder-text"></span>
+        <button type="button" id="reminder-send">Invia ora</button>
+      </div>
       <label id="status-field">Stato
         <select name="status">
           <option value="confermata">Confermata</option>
