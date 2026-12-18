@@ -33,7 +33,7 @@ Ognuno le attiva da **Profilo**, su ogni dispositivo che usa, e sceglie gli even
 
 - **Android e PC:** Chrome, Edge o Firefox.
 - **iPhone e iPad:** iOS 16.4 o successivo, con l'app aggiunta alla schermata Home e aperta dall'icona.
-- Serve HTTPS. Il server deve poter raggiungere in uscita i servizi push di Google, Mozilla, Apple e Microsoft.
+- Serve HTTPS.
 - Non servono account o chiavi esterne: le chiavi VAPID vengono generate al primo utilizzo e salvate nel database. Se il database viene ricreato, le notifiche vanno riattivate sui dispositivi.
 - Il contenuto è cifrato fino al dispositivo, ma si legge a schermo bloccato: da **Impostazioni** si può nascondere il nome del cliente.
 - Se una notifica non viene consegnata entro 4 ore (telefono spento), viene scartata.
